@@ -267,12 +267,27 @@ export function compare(refFeat, words, userFeat, opts = {}) {
   if (isNaN(key)) key = 0;
   const tempo = U.n / R.n;
   const local = words.map(w => ({ a: Math.max(0, w.a - ra), b: Math.min(R.n, w.b - ra), t: w.t }));
+  // per-word pitch offsets relative to the global key, then a rolling median over +-2 words (capped)
+  const wdev = local.map(({ a, b }) => {
+    const d = [];
+    for (let i = a; i < b; i++) if (R.f0[i] > 0) for (const [j] of map[i]) if (U.f0[j] > 0) d.push(fold(semis(U.f0[j]) - semis(R.f0[i]) - key));
+    return d;
+  });
+  const KW = opts.keyWin ?? 2, KCAP = opts.keyCap ?? 2.5;
+  const localKey = local.map((_, wi) => {
+    const d = [];
+    for (let k = Math.max(0, wi - KW); k <= Math.min(local.length - 1, wi + KW); k++) d.push(...wdev[k]);
+    const m = d.length >= 10 ? median(d) : 0;
+    return Math.max(-KCAP, Math.min(KCAP, m));
+  });
   const res = local.map((w, wi) => {
     const { a, b } = w;
     const us = [], md = []; let nv = 0, nvU = 0;
+    // local key: a child's pitch drifts over a passage; follow it using the neighbouring words
+    const loc = localKey[wi];
     for (let i = a; i < b; i++) for (const [j] of map[i]) {
       us.push(j);
-      if (R.f0[i] > 0) { nv++; if (U.f0[j] > 0) { nvU++; md.push(Math.abs(fold(semis(U.f0[j]) - semis(R.f0[i]) - key))); } }
+      if (R.f0[i] > 0) { nv++; if (U.f0[j] > 0) { nvU++; md.push(Math.abs(fold(semis(U.f0[j]) - semis(R.f0[i]) - key - loc))); } }
     }
     if (!us.length || b - a < 2) return { sound: 9, melody: 9, ok: false, missing: true };
     const ja = Math.min(...us), jb = Math.max(...us) + 1;
@@ -292,12 +307,12 @@ export function compare(refFeat, words, userFeat, opts = {}) {
     const voicedRatio = nv ? nvU / nv : 1;
     return { sound, dTrue, melody, durRatio, voicedRatio, ua: ja + ua, ub: jb + ua };
   });
-  const sT = (opts.soundThr ?? 0.88) / sens, mT = (opts.melThr ?? 1.6) / sens;
+  const sT = (opts.soundThr ?? 0.88) / sens, mT = (opts.melThr ?? 2.2) / sens;
   for (const r of res) {
     if (r.missing) continue;
     r.missing = r.durRatio <= 0.25;
     r.okSound = r.sound <= sT && !r.missing;
-    r.okMelody = r.melody <= mT && r.voicedRatio > 0.35;
+    r.okMelody = r.melody <= mT && r.voicedRatio > 0.25;
     r.ok = r.okSound && r.okMelody;
   }
   return { words: res, key, tempo, userRange: [ua, ub] };
