@@ -2,8 +2,7 @@
 const $ = id => document.getElementById(id);
 const SR = 16000, HOP = 320;
 const LEVELS = [
-  { name: 'חצי פסוק', verses: 0.5 },
-  { name: 'פסוק', verses: 1 },
+  { name: 'פסוק אחד', verses: 1 },
   { name: '2 פסוקים', verses: 2 },
   { name: '3 פסוקים', verses: 3 },
   { name: '4 פסוקים', verses: 4 },
@@ -87,7 +86,7 @@ function toast(msg, ms = 2600) {
 }
 const sec = id => DATA.sections.find(s => s.id === id);
 function secProg(id) {
-  if (!progress[id]) progress[id] = { level: 1, word: 0, streak: 0, fails: 0, verses: {}, updated: 0 };
+  if (!progress[id]) progress[id] = { level: 0, v2: 1, word: 0, streak: 0, fails: 0, verses: {}, updated: 0 };
   return progress[id];
 }
 function mastery(id) {
@@ -114,20 +113,12 @@ function chunks(s, level) {
   const vr = s.verses.map(v => { const a = idx; idx += v.w.length; return [a, idx]; });
   const dur = (a, b) => s._flat[b - 1].t[1] - s._flat[a].t[0];
   flatWords(s);
-  if (L < 1) {
-    s.verses.forEach((v, i) => {
-      const [a, b] = vr[i];
-      const et = v.w.findIndex(w => w.et);
-      if (v.w.length >= 8 && et > 1 && et < v.w.length - 2) { out.push([a, a + et + 1]); out.push([a + et + 1, b]); }
-      else out.push([a, b]);
-    });
-  } else {
-    for (let i = 0; i < vr.length;) {
-      let j = i + 1;
-      while (j < vr.length && j - i < L && dur(vr[i][0], vr[j][1]) <= MAX_CHUNK_SEC) j++;
-      out.push([vr[i][0], vr[j - 1][1]]);
-      i = j;
-    }
+  // whole verses only: the smallest chunk is one full verse
+  for (let i = 0; i < vr.length;) {
+    let j = i + 1;
+    while (j < vr.length && j - i < L && dur(vr[i][0], vr[j][1]) <= MAX_CHUNK_SEC) j++;
+    out.push([vr[i][0], vr[j - 1][1]]);
+    i = j;
   }
   (s._chunks ||= {})[level] = out;
   return out;
@@ -267,6 +258,7 @@ function renderSettings() {
   $('sSens').value = settings.sens;
   $('sSensV').textContent = settings.sens >= 1.1 ? '(מחמיר)' : settings.sens <= 0.9 ? '(סלחני)' : '(רגיל)';
   $('sAuto').checked = settings.auto;
+  $('sAdapt').checked = settings.adapt;
 }
 
 // ---------- practice ----------
@@ -310,7 +302,7 @@ function drawText() {
   $('linfo').textContent = LEVELS[cur.level].name + ' בכל פעם';
   $('bMode').setAttribute('aria-pressed', String(cur.mode === 'test'));
   $('bPrev').disabled = cur.ci === 0; $('bNext').disabled = cur.ci >= n - 1;
-  $('bSmaller').disabled = cur.level === 0; $('bBigger').disabled = cur.level === LEVELS.length - 1;
+  document.querySelectorAll('#lvls [data-lv]').forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.lv === cur.level)));
   requestAnimationFrame(() => {
     const el = t.querySelector(`[data-i="${a}"]`), box = $('scroll');
     if (el) box.scrollTop = el.offsetTop - box.offsetTop - 12;
@@ -456,7 +448,8 @@ function handleResult(r, us) {
   }
   // adaptive chunk size
   let note = '';
-  if (acc >= 0.85) {
+  if (!settings.adapt) { p.streak = p.fails = 0; }
+  else if (acc >= 0.85) {
     p.streak = (p.streak || 0) + 1; p.fails = 0;
     if (p.streak >= 3 && cur.level < LEVELS.length - 1) { setLevel(cur.level + 1); note = ` הקטעים יהיו עכשיו ארוכים יותר: ${LEVELS[cur.level].name}.`; p.streak = 0; }
   } else if (acc < 0.6) {
@@ -540,8 +533,11 @@ $('bWeak').onclick = () => {
   stopAll(); cur.ci = chunkIndexFor(s, cur.level, first); cur.p.word = curChunk()[0]; cur.result = null; drawText();
   setStatus(`עוברים לפסוק ${esc(hebRef(s.verses[best.vi].ref))}, שבו יש הכי הרבה טעויות.`);
 };
-$('bSmaller').onclick = () => { stopAll(); setLevel(cur.level - 1); cur.result = null; drawText(); persist('state/progress', progress); };
-$('bBigger').onclick = () => { stopAll(); setLevel(cur.level + 1); cur.result = null; drawText(); persist('state/progress', progress); };
+$('lvls').onclick = e => {
+  const b = e.target.closest('[data-lv]'); if (!b || +b.dataset.lv === cur.level) return;
+  stopAll(); setLevel(+b.dataset.lv); cur.p.streak = cur.p.fails = 0; cur.result = null; drawText(); persist('state/progress', progress);
+};
+$('sAdapt').onchange = e => { settings.adapt = e.target.checked; persist('state/settings', settings); };
 $('sDate').onchange = e => { settings.date = e.target.value; persist('state/settings', settings); };
 $('sFocus').onchange = e => { settings.focus = e.target.value; persist('state/settings', settings); };
 $('sSens').oninput = e => { settings.sens = +(+e.target.value).toFixed(2); renderSettings(); persist('state/settings', settings); };
@@ -557,8 +553,11 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) stopA
 // ---------- boot ----------
 (async () => {
   const local = loadLocal();
-  settings = { date: '2027-03-05', focus: 'revii', sens: 1.0, auto: true, ...(local.settings || {}) };
-  progress = local.progress || {}; days = local.days || {}; calib = local.calib || {};
+  settings = { date: '2027-03-05', focus: 'revii', sens: 1.0, auto: true, adapt: true, ...(local.settings || {}) };
+  progress = local.progress || {};
+  // the half-verse level was removed: shift old saved levels down by one
+  for (const p of Object.values(progress)) if (!p.v2) { p.level = Math.max(0, Math.min(LEVELS.length - 1, (p.level ?? 1) - 1)); p.v2 = 1; }
+  days = local.days || {}; calib = local.calib || {};
   DATA = await (await fetch('data.json')).json();
   render();
   connectDb();

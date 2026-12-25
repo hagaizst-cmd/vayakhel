@@ -70,6 +70,7 @@ h2{font:700 18px "Frank Ruhl Libre",serif;margin:22px 0 10px}
 .btn svg{width:24px;height:24px;fill:currentColor}
 .row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
 .chip{height:44px;padding:0 14px;border-radius:22px;border:1px solid var(--line);background:var(--parch);font-weight:600;font-size:15px}
+.chip.lv{width:44px;padding:0;font-size:17px}
 .chip[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 .status{min-height:56px;margin:12px 0 4px;padding:12px 14px;border-radius:14px;background:var(--parch);border:1px solid var(--line);font-size:17px;display:flex;align-items:center;gap:12px}
 .status.good{background:var(--okbg);border-color:transparent}
@@ -149,10 +150,12 @@ h2{font:700 18px "Frank Ruhl Libre",serif;margin:22px 0 10px}
       <button class="chip" id="bMode" aria-pressed="false">מצב מבחן</button>
       <button class="chip" id="bWeak">לקטע החלש ביותר</button>
     </div>
-    <div class="row">
-      <span class="note">גודל קטע:</span>
-      <button class="chip" id="bSmaller">קטן יותר</button>
-      <button class="chip" id="bBigger">גדול יותר</button>
+    <div class="row" id="lvls">
+      <span class="note">פסוקים בכל קטע:</span>
+      <button class="chip lv" data-lv="0">1</button>
+      <button class="chip lv" data-lv="1">2</button>
+      <button class="chip lv" data-lv="2">3</button>
+      <button class="chip lv" data-lv="3">4</button>
     </div>
   </section>
 
@@ -173,6 +176,7 @@ h2{font:700 18px "Frank Ruhl Libre",serif;margin:22px 0 10px}
       <label>רגישות הבדיקה <span class="hint" id="sSensV"></span>
         <input type="range" id="sSens" min="0.75" max="1.3" step="0.05">
         <span class="hint">שמאלה: מחמיר יותר. ימינה: סלחני יותר. אם הוא קורא נכון ומקבל אדום, הזיזו ימינה.</span></label>
+      <label class="sw"><input type="checkbox" id="sAdapt">אורך הקטע משתנה לבד לפי ההצלחה (בין פסוק ל-4 פסוקים)</label>
       <label class="sw"><input type="checkbox" id="sAuto">הקלטה מתחילה אוטומטית אחרי השמיעה</label>
       <button class="chip" id="sReset">איפוס ההתקדמות של העלייה שבמוקד</button>
       <p class="note">ההקלטות של הקול שלו לא נשמרות ולא נשלחות לשום מקום: הבדיקה נעשית בטלפון עצמו. נשמרים רק הציונים וההתקדמות.</p>
