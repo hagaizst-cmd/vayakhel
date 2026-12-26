@@ -317,3 +317,58 @@ export function compare(refFeat, words, userFeat, opts = {}) {
   }
   return { words: res, key, tempo, userRange: [ua, ub] };
 }
+
+// average k consecutive frames (coarse view for aligning long recordings)
+function pool(N, k) {
+  const n = Math.floor(N.n / k), D = N.D, v = new Float32Array(n * D);
+  for (let i = 0; i < n; i++) for (let q = 0; q < k; q++) {
+    const o = (i * k + q) * D;
+    for (let d = 0; d < D; d++) v[i * D + d] += N.v[o + d] / k;
+  }
+  return { n, D, v };
+}
+
+/**
+ * A whole aliya in one recording. groups: arrays of words [{a,b,t}] (consecutive verse groups).
+ * 1) coarse alignment of the whole recording (80 ms frames) also picks the voice warp;
+ * 2) each group is cut out of the recording by that alignment and scored with compare().
+ */
+export function analyzeLong(x, refFeat, groups, opts = {}) {
+  const base = features(x, 1, true);
+  const [ua, ub] = activeRange(base);
+  if (ub - ua < 10) return { error: "silence" };
+  const first = groups[0][0], lastG = groups[groups.length - 1], last = lastG[lastG.length - 1];
+  const ra = Math.max(0, first.a - 5), rb = Math.min(refFeat.n, last.b + 5);
+  const ratio = (ub - ua) / (rb - ra);
+  if (ratio < 0.3) return { error: "short", lenRatio: ratio };
+  if (ratio > 3.5) return { error: "long", lenRatio: ratio };
+  const K = 4;
+  const A = pool(normFeat(slice(refFeat, ra, rb)), K);
+  let best = null;
+  for (const w of opts.warps ?? [1.0, 1.12, 1.24, 1.3]) {
+    const f = w === 1 ? base : features(x, w, false);
+    const p = dtw(A, pool(normFeat(slice(f, ua, ub)), K));
+    if (!p) continue;
+    const c = pathMean(p);
+    if (!best || c < best.c) best = { c, w, f, p };
+  }
+  if (!best) return { error: "align" };
+  const feat = { ...best.f, f0: base.f0, conf: base.conf };
+  const lo = new Int32Array(A.n).fill(1 << 30), hi = new Int32Array(A.n).fill(-1);
+  for (const [i, j] of best.p) { if (j < lo[i]) lo[i] = j; if (j > hi[i]) hi[i] = j; }
+  const PAD = 10, words = [];
+  let key = null;
+  for (const g of groups) {
+    const ga = Math.max(0, Math.floor((g[0].a - ra) / K)), gb = Math.min(A.n, Math.ceil((g[g.length - 1].b - ra) / K));
+    let jl = 1 << 30, jh = -1;
+    for (let i = ga; i < gb; i++) if (hi[i] >= 0) { jl = Math.min(jl, lo[i]); jh = Math.max(jh, hi[i]); }
+    const miss = () => g.map(() => ({ sound: 9, melody: 9, ok: false, missing: true }));
+    if (jh < 0) { words.push(...miss()); continue; }
+    const s = Math.max(ua, ua + jl * K - PAD), e = Math.min(ub, ua + (jh + 1) * K + PAD);
+    const r = e - s >= 10 ? compare(refFeat, g, slice(feat, s, e), opts) : { error: "short" };
+    if (r.error) { words.push(...miss()); continue; }
+    if (key === null) key = r.key;
+    for (const w of r.words) { if (w.ua != null) { w.ua += s; w.ub += s; } words.push(w); }
+  }
+  return { words, key: key ?? 0, tempo: ratio, warp: best.w, userRange: [ua, ub] };
+}

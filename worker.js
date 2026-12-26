@@ -1,5 +1,5 @@
 // Analysis runs here so the screen stays responsive on the phone.
-import { features, analyze } from './dsp.js';
+import { features, analyze, analyzeLong } from './dsp.js';
 
 const refs = new Map();   // section id -> teacher features
 
@@ -13,6 +13,11 @@ self.onmessage = e => {
       const ref = refs.get(m.id);
       if (!ref) throw new Error('no ref');
       const r = analyze(m.pcm, ref, m.units, { sensitivity: m.sens });
+      self.postMessage({ type: 'result', rid: m.rid, r });
+    } else if (m.type === 'analyzeLong') {
+      const ref = refs.get(m.id);
+      if (!ref) throw new Error('no ref');
+      const r = analyzeLong(m.pcm, ref, m.groups, { sensitivity: m.sens });
       self.postMessage({ type: 'result', rid: m.rid, r });
     }
   } catch (err) {

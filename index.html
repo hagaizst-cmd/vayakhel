@@ -70,6 +70,7 @@ h2{font:700 18px "Frank Ruhl Libre",serif;margin:22px 0 10px}
 .btn svg{width:24px;height:24px;fill:currentColor}
 .row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
 .chip{height:44px;padding:0 14px;border-radius:22px;border:1px solid var(--line);background:var(--parch);font-weight:600;font-size:15px}
+[hidden]{display:none!important}
 .chip.lv{width:44px;padding:0;font-size:17px}
 .chip[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 .status{min-height:56px;margin:12px 0 4px;padding:12px 14px;border-radius:14px;background:var(--parch);border:1px solid var(--line);font-size:17px;display:flex;align-items:center;gap:12px}
@@ -147,8 +148,13 @@ h2{font:700 18px "Frank Ruhl Libre",serif;margin:22px 0 10px}
       <button class="chip" id="bPrev">→ קטע קודם</button>
       <button class="chip" id="bNext">קטע הבא ←</button>
       <button class="chip" id="bMe" disabled>שמע את עצמי</button>
-      <button class="chip" id="bMode" aria-pressed="false">מצב מבחן</button>
       <button class="chip" id="bWeak">לקטע החלש ביותר</button>
+    </div>
+    <div class="row" id="modes">
+      <span class="note">איך מתרגלים:</span>
+      <button class="chip" data-mode="listen">שומע וחוזר</button>
+      <button class="chip" data-mode="together">קוראים יחד</button>
+      <button class="chip" data-mode="test">מבחן</button>
     </div>
     <div class="row" id="lvls">
       <span class="note">פסוקים בכל קטע:</span>
@@ -156,6 +162,7 @@ h2{font:700 18px "Frank Ruhl Libre",serif;margin:22px 0 10px}
       <button class="chip lv" data-lv="1">2</button>
       <button class="chip lv" data-lv="2">3</button>
       <button class="chip lv" data-lv="3">4</button>
+      <button class="chip" data-lv="4">כל העלייה</button>
     </div>
   </section>
 

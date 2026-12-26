@@ -6,7 +6,10 @@ const LEVELS = [
   { name: '2 פסוקים', verses: 2 },
   { name: '3 פסוקים', verses: 3 },
   { name: '4 פסוקים', verses: 4 },
+  { name: 'כל העלייה', verses: 999, full: true },
 ];
+const AUTO_MAX = 3;   // automatic growth stops at 4 verses; the whole aliya is chosen by hand
+const isFull = () => !!LEVELS[cur.level].full;
 const MAX_CHUNK_SEC = 55;
 const ORDER_HINT = { revii: 'במוקד עכשיו' };
 
@@ -113,6 +116,7 @@ function chunks(s, level) {
   const vr = s.verses.map(v => { const a = idx; idx += v.w.length; return [a, idx]; });
   const dur = (a, b) => s._flat[b - 1].t[1] - s._flat[a].t[0];
   flatWords(s);
+  if (LEVELS[level].full) { out.push([0, idx]); (s._chunks ||= {})[level] = out; return out; }
   // whole verses only: the smallest chunk is one full verse
   for (let i = 0; i < vr.length;) {
     let j = i + 1;
@@ -215,7 +219,7 @@ function renderHome() {
   $('focus').innerHTML = `<div><div style="opacity:.8;font-size:14px">במוקד עכשיו</div><b>${esc(f.title)}</b> · ${fm}% שליטה</div><button class="go" data-go="${f.id}">להתאמן</button>`;
   $('list').innerHTML = DATA.sections.map(s => {
     const m = Math.round(mastery(s.id) * 100), p = progress[s.id];
-    const sub = p ? `${LEVELS[p.level].name} בכל פעם` : `${s.verses.length} ${s.id === 'brachot' ? 'קטעים' : 'פסוקים'} · עוד לא התחיל`;
+    const sub = p ? (LEVELS[p.level].full ? 'כל העלייה ברצף' : `${LEVELS[p.level].name} בכל פעם`) : `${s.verses.length} ${s.id === 'brachot' ? 'קטעים' : 'פסוקים'} · עוד לא התחיל`;
     return `<button class="card" data-go="${s.id}"><div><div class="nm">${esc(s.title)}${s.id === settings.focus ? '<span class="tag">במוקד</span>' : ''}</div><div class="sub">${esc(sub)}</div></div>
       <div class="meter">${m}%<div class="bar"><i style="width:${m}%"></i></div></div></button>`;
   }).join('');
@@ -299,8 +303,11 @@ function drawText() {
   const n = chunks(s, cur.level).length;
   const refs = [f[a].vi, f[b - 1].vi].map(x => s.verses[x].ref);
   $('cinfo').innerHTML = `קטע <b>${cur.ci + 1}</b> מתוך ${n} · ${s.id === 'brachot' ? 'קטע ' : 'פסוק '}${esc(refs[0] === refs[1] ? hebRef(refs[0]) : hebRef(refs[0]) + ' – ' + hebRef(refs[1]))}`;
-  $('linfo').textContent = LEVELS[cur.level].name + ' בכל פעם';
-  $('bMode').setAttribute('aria-pressed', String(cur.mode === 'test'));
+  $('linfo').textContent = isFull() ? 'כל העלייה ברצף' : LEVELS[cur.level].name + ' בכל פעם';
+  document.querySelectorAll('#modes [data-mode]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.mode === cur.mode)));
+  $('bListen').lastChild.textContent = cur.mode === 'together' ? 'קראו יחד' : 'שמע';
+  $('bRec').hidden = cur.mode === 'together';
+  $('bListen').classList.toggle('main', cur.mode === 'together');
   $('bPrev').disabled = cur.ci === 0; $('bNext').disabled = cur.ci >= n - 1;
   document.querySelectorAll('#lvls [data-lv]').forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.lv === cur.level)));
   requestAnimationFrame(() => {
@@ -313,7 +320,7 @@ function setButtons(dis) { for (const id of ['bListen', 'bRec']) $(id).disabled 
 
 let playing = null;
 function stopPlay() { if (playing) { try { playing.src.stop(); } catch {} cancelAnimationFrame(playing.raf); playing = null; } for (const el of document.querySelectorAll('.w.now')) el.classList.remove('now'); }
-function play(t0, t1, highlight = true) {
+function play(t0, t1, highlight = true, keepRec = false) {
   stopPlay();
   return new Promise(res => {
     const ab = buffers.get(cur.s.id); if (!ab) return res();
@@ -327,7 +334,12 @@ function play(t0, t1, highlight = true) {
         let k = -1; for (let i = a; i < b; i++) if (t >= f[i].t[0] && t < f[i].t[1]) { k = i; break; }
         if (k !== last) {
           document.querySelector('.w.now')?.classList.remove('now');
-          if (k >= 0) $('txt').querySelector(`[data-i="${k}"]`)?.classList.add('now');
+          const el = k >= 0 ? $('txt').querySelector(`[data-i="${k}"]`) : null;
+          if (el) {
+            el.classList.add('now');
+            const box = $('scroll'), top = el.offsetTop - box.offsetTop;
+            if (top < box.scrollTop || top > box.scrollTop + box.clientHeight - 70) box.scrollTop = top - 40;
+          }
           last = k;
         }
       }
@@ -353,12 +365,12 @@ async function listen() {
 
 // recording
 let rec = null;
-async function startRec() {
+async function startRec(together = false) {
   if (rec || cur.busy) return;
   stopPlay();
   let stream;
   try {
-    stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: true } });
+    stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: together, noiseSuppression: false, autoGainControl: true } });
   } catch (e) {
     setStatus(e.name === 'NotFoundError' ? 'לא נמצא מיקרופון בטלפון.' : 'אין גישה למיקרופון. צריך לאשר גישה למיקרופון (בדפדפן Chrome, לא באפליקציית Claude).', 'badr');
     return;
@@ -372,9 +384,12 @@ async function startRec() {
   const refDur = f[b - 1].t[1] - f[a].t[0];
   const maxMs = (refDur * 2.2 + 6) * 1000;
   const t0 = performance.now();
-  rec = { stream, mr, an, parts, heard: false, lastLoud: t0, t0 };
+  const quietMs = isFull() ? 6000 : 2600;
+  rec = { stream, mr, an, parts, heard: false, lastLoud: t0, t0, together, playEnd: 0 };
   $('bRec').classList.add('rec'); $('bRec').lastChild.textContent = 'סיימתי';
-  setStatus(`🎤 <span>מקליט… קרא את הקטע</span> <span class="level"><i id="lvl"></i></span>`);
+  if (together) { $('bListen').classList.add('rec'); $('bListen').lastChild.textContent = 'סיימתי'; }
+  const what = together ? 'קוראים יחד עם המלמד… (עם אוזניות הבדיקה מדויקת יותר)' : isFull() ? 'מקליט… קרא את כל העלייה, ובסוף לחץ „סיימתי”' : 'מקליט… קרא את הקטע';
+  setStatus(`🎤 <span>${what}</span> <span class="level"><i id="lvl"></i></span>`);
   const buf = new Float32Array(an.fftSize);
   const loop = () => {
     if (!rec) return;
@@ -384,26 +399,35 @@ async function startRec() {
     const now = performance.now();
     $('lvl') && ($('lvl').style.width = Math.max(0, Math.min(100, (db + 60) * 2)) + '%');
     if (db > -38) { rec.heard = true; rec.lastLoud = now; }
-    if ((rec.heard && now - rec.lastLoud > 2600 && now - t0 > 1500) || now - t0 > maxMs || (!rec.heard && now - t0 > 12000)) return stopRec();
+    if (rec.together) {
+      // stop shortly after the teacher's audio ends (and the student has stopped too)
+      if (rec.playEnd && ((now - rec.playEnd > 1200 && now - rec.lastLoud > 900) || now - rec.playEnd > 5000)) return stopRec();
+    } else if ((rec.heard && now - rec.lastLoud > quietMs && now - t0 > 1500) || now - t0 > maxMs || (!rec.heard && now - t0 > 12000)) return stopRec();
     rec.raf = requestAnimationFrame(loop);
   };
   mr.onstop = () => finishRec(parts, mr.mimeType);
   mr.start();
   rec.raf = requestAnimationFrame(loop);
+  if (together) {
+    const me = rec;
+    play(f[a].t[0], f[b - 1].t[1], true, true).then(() => { if (rec === me) me.playEnd = performance.now(); });
+  }
 }
 function stopRec() {
   if (!rec) return;
   cancelAnimationFrame(rec.raf);
   const r = rec; rec = null;
+  if (r.together) stopPlay();
   try { r.mr.stop(); } catch {}
   r.stream.getTracks().forEach(t => t.stop());
   $('bRec').classList.remove('rec'); $('bRec').lastChild.textContent = 'עכשיו אני';
+  if (r.together) { $('bListen').classList.remove('rec'); $('bListen').lastChild.textContent = 'קראו יחד'; }
 }
 function stopAll() { stopPlay(); stopRec(); }
 async function finishRec(parts, type) {
   if (view !== 'practice') return;
   cur.busy = true; setButtons(true);
-  setStatus('⏳ בודק…');
+  setStatus(isFull() ? '⏳ בודק את כל העלייה… זה לוקח כמה שניות.' : '⏳ בודק…');
   try {
     const blob = new Blob(parts, { type });
     const ab = await ctx().decodeAudioData(await blob.arrayBuffer());
@@ -411,9 +435,17 @@ async function finishRec(parts, type) {
     const pcm = await to16k(ab);
     await prepRef(cur.s);
     const [a, b] = curChunk();
-    const us = units(cur.s, a, b);
-    const fr = t => Math.round(t * SR / HOP);
-    const msg = { type: 'analyze', id: cur.s.id, pcm, sens: settings.sens, units: us.map(u => ({ a: fr(u.t0), b: fr(u.t1), t: u.txt })) };
+    const fr = t => Math.round(t * SR / HOP), toMsg = u => ({ a: fr(u.t0), b: fr(u.t1), t: u.txt });
+    let us, msg;
+    if (isFull()) {
+      // long recording: scored in groups of up to 2 verses after a coarse alignment of the whole thing
+      const gs = chunks(cur.s, 1).filter(([ga, gb]) => ga >= a && gb <= b).map(([ga, gb]) => units(cur.s, ga, gb));
+      us = gs.flat();
+      msg = { type: 'analyzeLong', id: cur.s.id, pcm, sens: settings.sens, groups: gs.map(g => g.map(toMsg)) };
+    } else {
+      us = units(cur.s, a, b);
+      msg = { type: 'analyze', id: cur.s.id, pcm, sens: settings.sens, units: us.map(toMsg) };
+    }
     const { r } = await ask(msg, [pcm.buffer]);
     handleResult(r, us);
   } catch (e) {
@@ -440,7 +472,7 @@ function handleResult(r, us) {
   // verse mastery
   const f = flatWords(s), per = {};
   for (let k = a; k < b; k++) { const ref = s.verses[f[k].vi].ref; (per[ref] ||= [0, 0]); per[ref][1]++; if (byWord[k]?.ok) per[ref][0]++; }
-  const wgt = cur.mode === 'test' ? 0.5 : 0.35;
+  const wgt = cur.mode === 'test' ? 0.5 : cur.mode === 'together' ? 0.15 : 0.35;
   for (const [ref, [g, n]] of Object.entries(per)) {
     const v = p.verses[ref] || { m: 0, n: 0 };
     v.m = +(v.m * (1 - wgt) + (g / n) * wgt).toFixed(3); v.n++; v.last = Date.now();
@@ -448,10 +480,10 @@ function handleResult(r, us) {
   }
   // adaptive chunk size
   let note = '';
-  if (!settings.adapt) { p.streak = p.fails = 0; }
+  if (!settings.adapt || isFull() || cur.mode === 'together') { p.streak = p.fails = 0; }
   else if (acc >= 0.85) {
     p.streak = (p.streak || 0) + 1; p.fails = 0;
-    if (p.streak >= 3 && cur.level < LEVELS.length - 1) { setLevel(cur.level + 1); note = ` הקטעים יהיו עכשיו ארוכים יותר: ${LEVELS[cur.level].name}.`; p.streak = 0; }
+    if (p.streak >= 3 && cur.level < AUTO_MAX) { setLevel(cur.level + 1); note = ` הקטעים יהיו עכשיו ארוכים יותר: ${LEVELS[cur.level].name}.`; p.streak = 0; }
   } else if (acc < 0.6) {
     p.fails = (p.fails || 0) + 1; p.streak = 0;
     if (p.fails >= 2 && cur.level > 0) { setLevel(cur.level - 1, true); note = ` נתרגל קטע קצר יותר: ${LEVELS[cur.level].name}.`; p.fails = 0; }
@@ -510,8 +542,8 @@ document.addEventListener('click', e => {
   }
 });
 $('back').onclick = () => show('home');
-$('bListen').onclick = () => listen();
-$('bRec').onclick = () => rec ? stopRec() : startRec();
+$('bListen').onclick = () => cur.mode === 'together' ? (rec ? stopRec() : startRec(true)) : listen();
+$('bRec').onclick = () => rec ? stopRec() : startRec(cur.mode === 'together');
 $('bPrev').onclick = () => go(-1);
 $('bNext').onclick = () => go(1);
 $('bMe').onclick = () => {
@@ -519,10 +551,14 @@ $('bMe').onclick = () => {
   const c = ctx(), src = c.createBufferSource(); src.buffer = cur.me; src.connect(c.destination); src.start();
   playing = { src, raf: 0 };
 };
-$('bMode').onclick = () => {
-  cur.mode = cur.mode === 'test' ? 'listen' : 'test';
-  drawText();
-  setStatus(cur.mode === 'test' ? 'מצב מבחן: קרא בלי לשמוע קודם. אחרי הבדיקה אפשר לשמוע את המלמד.' : 'מצב רגיל: שומעים את המלמד וחוזרים אחריו.');
+const MODE_MSG = {
+  listen: 'שומעים וחוזרים: שומעים את המלמד, ואחר כך קוראים אחריו.',
+  together: 'קוראים יחד: לחץ „קראו יחד” וקרא יחד עם המלמד, באותו זמן. עדיף עם אוזניות, כדי שהטלפון ישמע רק אותך.',
+  test: 'מצב מבחן: קרא בלי לשמוע קודם. אחרי הבדיקה אפשר לשמוע את המלמד.',
+};
+$('modes').onclick = e => {
+  const b = e.target.closest('[data-mode]'); if (!b || cur.busy) return;
+  stopAll(); cur.mode = b.dataset.mode; cur.result = null; drawText(); setStatus(MODE_MSG[cur.mode]);
 };
 $('bWeak').onclick = () => {
   const s = cur.s, p = cur.p;
