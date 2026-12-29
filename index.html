@@ -206,6 +206,7 @@ h2{font-weight:400;font-size:21px;font-synthesis:none}
       <button class="chip" id="bNext">קטע הבא ←</button>
       <button class="chip" id="bMe" disabled>שמע את עצמי</button>
       <button class="chip" id="bWeak">לקטע החלש ביותר</button>
+      <button class="chip" id="bSend" hidden>שלח את ההקלטה לבדיקה</button>
     </div>
     <div class="row" id="modes">
       <span class="note">איך מתרגלים:</span>
@@ -240,6 +241,8 @@ h2{font-weight:400;font-size:21px;font-synthesis:none}
       <label>רגישות הבדיקה <span class="hint" id="sSensV"></span>
         <input type="range" id="sSens" min="0.75" max="1.3" step="0.05">
         <span class="hint">שמאלה: מחמיר יותר. ימינה: סלחני יותר. אם הוא קורא נכון ומקבל אדום, הזיזו ימינה.</span></label>
+      <label class="sw"><input type="checkbox" id="sPersonal">כיול אישי לקול שלי</label>
+      <p class="note" id="sPersonalV" style="margin:-4px 0 10px"></p>
       <label class="sw"><input type="checkbox" id="sAdapt">אורך הקטע משתנה לבד לפי ההצלחה (בין פסוק ל-4 פסוקים)</label>
       <label class="sw"><input type="checkbox" id="sAuto">הקלטה מתחילה אוטומטית אחרי השמיעה</label>
       <button class="chip" id="sReset">איפוס ההתקדמות של העלייה שבמוקד</button>

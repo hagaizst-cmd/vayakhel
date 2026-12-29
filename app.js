@@ -263,6 +263,24 @@ function renderSettings() {
   $('sSensV').textContent = settings.sens >= 1.1 ? '(מחמיר)' : settings.sens <= 0.9 ? '(סלחני)' : '(רגיל)';
   $('sAuto').checked = settings.auto;
   $('sAdapt').checked = settings.adapt;
+  $('sPersonal').checked = settings.personal !== false;
+  const pt = personal();
+  $('sPersonalV').textContent = settings.personal === false ? 'כבוי.' : pt.on ? `פעיל: נלמד מ-${pt.n} ניסיונות בטלפון הזה.` : `ייכנס לפעולה אחרי ${Math.max(0, 6 - pt.n)} ניסיונות נוספים.`;
+}
+
+// ---------- personal calibration ----------
+// Learned on this phone from the scores of earlier attempts (no audio is kept).
+// A voice that is far from the teacher's (a child's timbre, a different key) raises every score a little;
+// the thresholds follow this voice's typical level, within limits that still catch a wrong word or tune.
+function personal() {
+  const log = (calib.log || []).filter(e => e.so?.length);
+  const so = [], me = [];
+  for (const e of log) e.so.forEach((s, i) => { if (s < 5) { so.push(s); me.push(e.me[i]); } });
+  if (settings.personal === false || log.length < 6 || so.length < 80) return { on: false, n: log.length };
+  const q = (x, p) => { const y = [...x].sort((a, b) => a - b); return y[Math.floor(p * (y.length - 1))]; };
+  const sT = Math.max(0.88, Math.min(1.0, 2.1 * q(so, 0.5)));
+  const mT = Math.max(2.2, Math.min(2.6, 2.2 + 0.6 * Math.max(0, q(me, 0.7) - 0.6)));
+  return { on: true, n: log.length, sT: +sT.toFixed(2), mT: +mT.toFixed(2) };
 }
 
 // ---------- practice ----------
@@ -446,6 +464,9 @@ async function finishRec(parts, type) {
       us = units(cur.s, a, b);
       msg = { type: 'analyze', id: cur.s.id, pcm, sens: settings.sens, units: us.map(toMsg) };
     }
+    const pt = personal();
+    if (pt.on) { msg.sT = pt.sT; msg.mT = pt.mT; }
+    cur.pcm = pcm.slice(); cur.pt = pt;
     const { r } = await ask(msg, [pcm.buffer]);
     handleResult(r, us);
   } catch (e) {
@@ -494,7 +515,7 @@ function handleResult(r, us) {
   const dur = cur.me?.duration || 0;
   d.att++; d.ok += ok; d.all += r.words.length; d.sec = Math.round(d.sec + dur * 2 + 4);
   // calibration log (scores only, no audio)
-  (calib.log ||= []).push({ ts: Date.now(), s: s.id, a, b, w: r.warp, k: +r.key.toFixed(1), so: r.words.map(x => +x.sound.toFixed(2)), me: r.words.map(x => +x.melody.toFixed(1)) });
+  (calib.log ||= []).push({ ts: Date.now(), s: s.id, a, b, w: r.warp, k: +r.key.toFixed(1), so: r.words.map(x => +x.sound.toFixed(2)), me: r.words.map(x => +x.melody.toFixed(1)), t: cur.pt?.on ? [cur.pt.sT, cur.pt.mT] : null });
   calib.log = calib.log.slice(-60);
   persist('state/progress', progress); persist('state/days', days); persist('state/calib', calib);
   drawText();
@@ -503,6 +524,7 @@ function handleResult(r, us) {
   if (acc >= 0.85) setStatus(`<span class="big">${pct}%</span><span>${bad ? `כמעט מושלם! ${bad === 1 ? 'מילה אחת' : bad + ' מילים'} לתיקון.` : 'מצוין! הכול נכון.'}${note}</span>`, 'good');
   else setStatus(`<span class="big">${pct}%</span><span>${bad} מילים באדום. לחץ על מילה אדומה כדי לשמוע איך המלמד קורא אותה.${note}</span>`, acc < 0.6 ? 'badr' : '');
   $('winfo').textContent = '';
+  $('bSend').hidden = !cur.pcm;
 }
 function setLevel(l, keepPos) {
   const [a] = curChunk();
@@ -514,7 +536,7 @@ function go(delta) {
   stopAll();
   const n = chunks(cur.s, cur.level).length;
   cur.ci = Math.max(0, Math.min(n - 1, cur.ci + delta));
-  cur.p.word = curChunk()[0]; cur.result = null; cur.me = null; $('bMe').disabled = true;
+  cur.p.word = curChunk()[0]; cur.result = null; cur.me = null; cur.pcm = null; $('bMe').disabled = true; $('bSend').hidden = true;
   persist('state/progress', progress);
   drawText();
   setStatus('לחץ „שמע” כדי לשמוע את הקטע.');
@@ -560,6 +582,26 @@ $('modes').onclick = e => {
   const b = e.target.closest('[data-mode]'); if (!b || cur.busy) return;
   stopAll(); cur.mode = b.dataset.mode; cur.result = null; drawText(); setStatus(MODE_MSG[cur.mode]);
 };
+function wav16(x) {
+  const b = new ArrayBuffer(44 + x.length * 2), v = new DataView(b), s = (o, t) => [...t].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+  s(0, 'RIFF'); v.setUint32(4, 36 + x.length * 2, true); s(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, SR, true); v.setUint32(28, SR * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); s(36, 'data'); v.setUint32(40, x.length * 2, true);
+  for (let i = 0; i < x.length; i++) v.setInt16(44 + i * 2, Math.max(-1, Math.min(1, x[i])) * 32767, true);
+  return b;
+}
+$('bSend').onclick = async () => {
+  if (!cur?.pcm || !cur.result) return;
+  const [a, b] = curChunk(), stamp = new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-');
+  const base = `vayakhel-${cur.s.id}-${a}-${b}-${stamp}`;
+  const info = { s: cur.s.id, a, b, mode: cur.mode, level: cur.level, sens: settings.sens, pt: cur.pt, ua: navigator.userAgent,
+    words: cur.result.r.words.map((w, i) => ({ t: cur.result.us[i]?.txt, ok: w.ok, so: +w.sound.toFixed(3), me: +w.melody.toFixed(2), v: +(w.voicedRatio ?? 1).toFixed(2), miss: !!w.missing })),
+    log: calib.log };
+  const files = [new File([wav16(cur.pcm)], base + '.wav', { type: 'audio/wav' }), new File([JSON.stringify(info)], base + '.json', { type: 'application/json' })];
+  try {
+    if (navigator.canShare?.({ files })) { await navigator.share({ files, title: 'הקלטה לבדיקה', text: `ויקהל · ${cur.s.title} · ${Math.round(cur.result.acc * 100)}%` }); return; }
+  } catch (e) { if (e.name === 'AbortError') return; }
+  for (const f of files) { const u = URL.createObjectURL(f), l = document.createElement('a'); l.href = u; l.download = f.name; l.click(); setTimeout(() => URL.revokeObjectURL(u), 5000); }
+};
 $('bWeak').onclick = () => {
   const s = cur.s, p = cur.p;
   let best = null;
@@ -573,6 +615,7 @@ $('lvls').onclick = e => {
   const b = e.target.closest('[data-lv]'); if (!b || +b.dataset.lv === cur.level) return;
   stopAll(); setLevel(+b.dataset.lv); cur.p.streak = cur.p.fails = 0; cur.result = null; drawText(); persist('state/progress', progress);
 };
+$('sPersonal').onchange = e => { settings.personal = e.target.checked; renderSettings(); persist('state/settings', settings); };
 $('sAdapt').onchange = e => { settings.adapt = e.target.checked; persist('state/settings', settings); };
 $('sDate').onchange = e => { settings.date = e.target.value; persist('state/settings', settings); };
 $('sFocus').onchange = e => { settings.focus = e.target.value; persist('state/settings', settings); };
