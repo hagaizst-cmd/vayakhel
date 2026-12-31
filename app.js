@@ -305,17 +305,19 @@ function curChunk() { return chunks(cur.s, cur.level)[cur.ci]; }
 function drawText() {
   const s = cur.s, f = flatWords(s), [a, b] = curChunk();
   const res = cur.result;
-  let html = '', i = 0;
+  let html = '', i = 0, lastV = -1;
   s.verses.forEach((v, vi) => {
     v.w.forEach(w => {
       let cls = 'w ' + (i >= a && i < b ? 'in' : 'out');
       if (res && i >= a && i < b) { const r = res.byWord[i]; if (r) cls += r.ok ? ' ok' : ' bad'; }
-      html += `<span class="${cls}" data-i="${i}">${esc(s.nikud ? w.n : w.d)}</span> `;
+      if (s.nikud && vi !== lastV && String(v.ref).includes(':')) { html += `<span class="vn">${esc(heb(String(v.ref).split(':').pop()))}</span>`; lastV = vi; }
+      if (s.nikud && !w.n) cls += ' kt';   // ketiv that is not read
+      const tx = s.nikud ? w.n : w.d;
+      html += `<span class="${cls}" data-i="${i}">${esc(tx)}</span>` + (s.nikud && tx.endsWith('־') ? '' : ' ');
       i++;
     });
-    if (v.brk === 'P') html += '<span class="p"></span>';
+    if (v.brk === 'P' || s.nikud) html += '<span class="p"></span>';
     else if (v.brk === 'S') html += '<span class="gap"></span>';
-    else if (s.nikud) html += '<span class="p"></span>';
   });
   const t = $('txt'); t.className = 'txt' + (s.nikud ? ' nik' : ''); t.innerHTML = html;
   const n = chunks(s, cur.level).length;
